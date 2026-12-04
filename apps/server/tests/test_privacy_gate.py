@@ -38,7 +38,7 @@ def git(repo: Path, *args: str) -> str:
 def initialized_repo(tmp_path: Path) -> Path:
     repo = tmp_path / "repo"
     repo.mkdir()
-    git(repo, "init", "-q")
+    git(repo, "init", "-b", "main", "-q")
     git(repo, "config", "user.name", "Synthetic Contributor")
     git(repo, "config", "user.email", "you@example.com")
     return repo
@@ -809,7 +809,7 @@ def test_resolve_workflow_run_handles_fork_prs_pagination_and_stale_heads(tmp_pa
 
 def test_fetch_pr_events_and_scan_github_events_dir(tmp_path: Path):
     upstream = tmp_path / "upstream.git"
-    subprocess.run(["git", "init", "--bare", "-q", str(upstream)], check=True)
+    subprocess.run(["git", "init", "--bare", "-b", "main", "-q", str(upstream)], check=True)
 
     work_parent = tmp_path / "work"
     work_parent.mkdir()
@@ -834,7 +834,8 @@ def test_fetch_pr_events_and_scan_github_events_dir(tmp_path: Path):
     git(work, "push", "-q", "origin", f"{head_sha}:refs/pull/42/head")
 
     clone = tmp_path / "clone"
-    subprocess.run(["git", "clone", "-q", str(upstream), str(clone)], check=True)
+    subprocess.run(["git", "clone", "-b", "main", "-q", str(upstream), str(clone)], check=True)
+    clone_allowlist = privacy_gate.load_allowlist(clone / ".github" / "privacy-allowlist.json")
     events_dir = tmp_path / "events"
     events_dir.mkdir()
     (events_dir / "000042.json").write_text(
@@ -853,9 +854,7 @@ def test_fetch_pr_events_and_scan_github_events_dir(tmp_path: Path):
     )
 
     assert privacy_gate.fetch_pr_events(clone, events_dir) == 1
-    findings, summary = privacy_gate.scan_github_events_dir(
-        clone, events_dir, privacy_gate.load_allowlist(), []
-    )
+    findings, summary = privacy_gate.scan_github_events_dir(clone, events_dir, clone_allowlist, [])
     assert findings == []
     assert "1 PR commits" in summary
 
@@ -874,9 +873,7 @@ def test_fetch_pr_events_and_scan_github_events_dir(tmp_path: Path):
         ),
         encoding="utf-8",
     )
-    findings, summary = privacy_gate.scan_github_events_dir(
-        clone, events_dir, privacy_gate.load_allowlist(), []
-    )
+    findings, summary = privacy_gate.scan_github_events_dir(clone, events_dir, clone_allowlist, [])
     assert "PR title:1: GitHub credential" in findings
     assert "2 PR events" in summary
 
@@ -946,6 +943,7 @@ def test_fetch_pr_events_and_scan_github_events_dir(tmp_path: Path):
         ],
         capture_output=True,
         text=True,
-        check=True,
+        check=False,
     )
+    assert scanned.returncode == 0, scanned.stderr
     assert "privacy gate OK: 1 PR commits" in scanned.stdout
