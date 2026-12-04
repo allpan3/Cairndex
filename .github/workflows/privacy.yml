@@ -1,14 +1,15 @@
 name: Publication privacy
 
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened, edited, ready_for_review]
+  workflow_run:
+    workflows: ["Publication privacy trigger"]
+    types: [completed]
   push:
     branches: [main]
   workflow_dispatch:
 
 concurrency:
-  group: privacy-${{ github.event.pull_request.number || github.ref }}
+  group: privacy-${{ github.event.workflow_run.head_sha || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -19,43 +20,69 @@ jobs:
   privacy:
     name: Commit and PR privacy
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - name: Mark trusted PR scan pending
-        if: github.event_name == 'pull_request_target'
+      # Check out the trusted default-branch implementation, never PR files.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Resolve triggered pull requests
+        id: resolve
+        if: github.event_name == 'workflow_run'
         env:
           GH_TOKEN: ${{ github.token }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          OPEN_PRS_PATH: ${{ runner.temp }}/open-prs.json
+          PR_EVENTS_DIR: ${{ runner.temp }}/pr-events
+        run: >-
+          gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/pulls?state=open&per_page=100"
+          > "${OPEN_PRS_PATH}"
+          && python3 infra/privacy_gate.py
+          --resolve-workflow-run "${GITHUB_EVENT_PATH}"
+          --open-prs-file "${OPEN_PRS_PATH}"
+          --output-events-dir "${PR_EVENTS_DIR}"
+          >> "${GITHUB_OUTPUT}"
+      - name: Mark trusted PR scan pending
+        if: github.event_name == 'workflow_run' && steps.resolve.outputs.has_prs == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ steps.resolve.outputs.head_sha }}
         run: >-
           gh api --method POST "repos/${GITHUB_REPOSITORY}/statuses/${HEAD_SHA}"
           -f state=pending
           -f context=publication-privacy/trusted
           -f description='Trusted object and PR metadata scan is running'
-      # Check out the trusted base implementation, not a PR's editable scanner
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event.pull_request.base.sha || github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
       - name: Fetch pull-request commit objects
-        if: github.event_name == 'pull_request_target'
+        id: fetch
+        if: github.event_name == 'workflow_run' && steps.resolve.outputs.has_prs == 'true'
         env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: git fetch --no-tags origin "refs/pull/${PR_NUMBER}/head"
+          PR_EVENTS_DIR: ${{ runner.temp }}/pr-events
+        run: python3 infra/privacy_gate.py --fetch-pr-events "${PR_EVENTS_DIR}"
       - name: Scan exact publication objects and metadata
         id: scan
+        if: github.event_name != 'workflow_run' || steps.resolve.outputs.has_prs == 'true'
         continue-on-error: true
-        run: python3 infra/privacy_gate.py --github-event "$GITHUB_EVENT_PATH"
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_EVENTS_DIR: ${{ runner.temp }}/pr-events
+        run: |
+          if [[ "$EVENT_NAME" == "workflow_run" ]]; then
+            python3 infra/privacy_gate.py --github-events-dir "$PR_EVENTS_DIR"
+          else
+            python3 infra/privacy_gate.py --github-event "$GITHUB_EVENT_PATH"
+          fi
       - name: Record trusted PR scan result
-        if: always() && github.event_name == 'pull_request_target'
+        if: always() && github.event_name == 'workflow_run' && steps.resolve.outputs.has_prs == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          SCAN_STATE: ${{ steps.scan.outcome == 'success' && 'success' || 'failure' }}
+          HEAD_SHA: ${{ steps.resolve.outputs.head_sha }}
+          SCAN_STATE: ${{ (steps.fetch.outcome == 'success' && steps.scan.outcome == 'success') && 'success' || 'failure' }}
         run: >-
           gh api --method POST "repos/${GITHUB_REPOSITORY}/statuses/${HEAD_SHA}"
           -f state="$SCAN_STATE"
           -f context=publication-privacy/trusted
           -f description='Trusted object and PR metadata scan completed'
       - name: Fail when the privacy scan failed
-        if: steps.scan.outcome != 'success'
+        if: (github.event_name != 'workflow_run' || steps.resolve.outputs.has_prs == 'true') && steps.scan.outcome != 'success'
         run: exit 1
