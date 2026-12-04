@@ -108,11 +108,11 @@ jobs:
       - name: Sync dependencies (provisions Python 3.12 from .python-version)
         run: uv sync --frozen
       - name: Ruff format check
-        run: uv run ruff format --check . ../../infra/ci_scope.py
+        run: uv run ruff format --check . ../../infra/ci_scope.py ../../infra/privacy_gate.py
       - name: Ruff lint
-        run: uv run ruff check . ../../infra/ci_scope.py
+        run: uv run ruff check . ../../infra/ci_scope.py ../../infra/privacy_gate.py
       - name: mypy
-        run: uv run mypy src packaging ../../infra/ci_scope.py
+        run: uv run mypy src packaging ../../infra/ci_scope.py ../../infra/privacy_gate.py
       - name: CI backend driver syntax
         run: bash -n ../../infra/ci_backend.sh
       - name: pytest (memory fixtures and disk safety)

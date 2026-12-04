@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib
 import json
 import os
 import re
@@ -23,6 +24,11 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 ALLOWLIST_PATH = REPO_ROOT / ".github" / "privacy-allowlist.json"
+TRIGGER_WORKFLOW_PATH = ".github/workflows/privacy-trigger.yml"
+TRIGGER_WORKFLOW_NAME = "Publication privacy trigger"
+REQUIRED_PR_TRIGGER_TYPES = frozenset(
+    {"opened", "synchronize", "reopened", "edited", "ready_for_review"}
+)
 MAX_UNREVIEWED_BLOB_BYTES = 1024 * 1024
 ZERO_OID = "0" * 40
 
@@ -114,6 +120,10 @@ POLICY_RULES = {
         f"more than {MAX_ADDED_BYTES // 1024} KiB of new content in one scan, "
         "counting each path once at its largest new version"
     ),
+    "invalid-privacy-trigger": (
+        "pull-request privacy trigger workflow must remain intact and run on all "
+        "required pull_request events without filters or extra permissions"
+    ),
 }
 
 _PLACEHOLDER_USERS = {
@@ -169,6 +179,7 @@ _QUOTED_SECRET = re.compile(
 _EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 # A full SHA-1 or SHA-256 object ID, as `git rev-list --objects -z` prints it
 _OBJECT_ID = re.compile(rb"[0-9a-f]{40}(?:[0-9a-f]{24})?")
+_COMMIT_SHA = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
 _POSIX_HOME = re.compile(r"/(?:Users|home)/([^/\s'\"`]+)")
 _WINDOWS_HOME = re.compile(r"(?i)\b[A-Z]:\\Users\\([^\\\s'\"`]+)")
 # A private literal can be a proper substring of this fixed codesign field name.
@@ -664,6 +675,286 @@ def scan_staged(
     return findings, len(paths)
 
 
+# Validate a full Git object ID without returning caller text verbatim
+def _validated_sha(value: object, label: str) -> str:
+    if not isinstance(value, str):
+        raise SystemExit(f"invalid {label}")
+    candidate = value.strip().lower()
+    if not _COMMIT_SHA.fullmatch(candidate):
+        raise SystemExit(f"invalid {label}")
+    return candidate
+
+
+# Normalize YAML 1.1's unquoted `on:` key back to `"on"` when needed
+def _normalize_workflow_mapping(raw: Any) -> dict[str, Any] | None:
+    if not isinstance(raw, dict):
+        return None
+    has_true_key = any(key is True or key == "true" for key in raw)
+    if has_true_key and ("on" in raw or (True in raw and "true" in raw)):
+        return None
+    normalized: dict[str, Any] = {}
+    for key, value in raw.items():
+        key_name = "on" if (key is True or key == "true") else key
+        if not isinstance(key_name, str):
+            return None
+        normalized[key_name] = value
+    return normalized
+
+
+# Parse YAML with PyYAML when present, or the runner's standard Ruby/yq parsers
+def _parse_yaml_mapping(text: str) -> dict[str, Any] | None:
+    raw: Any = None
+    try:
+        yaml_module: Any = importlib.import_module("yaml")
+
+        raw = yaml_module.load(text, Loader=yaml_module.BaseLoader)
+    except ImportError:
+        loaded = False
+        for cmd in (
+            ["ruby", "-ryaml", "-rjson", "-e", "puts JSON.generate(YAML.safe_load($stdin.read))"],
+            ["yq", "-o=json", "."],
+        ):
+            try:
+                process = subprocess.run(
+                    cmd,
+                    input=text,
+                    text=True,
+                    capture_output=True,
+                    check=False,
+                )
+            except OSError:
+                continue
+            if process.returncode == 0:
+                try:
+                    raw = json.loads(process.stdout)
+                except json.JSONDecodeError:
+                    return None
+                loaded = True
+                break
+        if not loaded:
+            return None
+    except Exception:
+        return None
+    return _normalize_workflow_mapping(raw)
+
+
+# Require an untampered unprivileged trigger workflow when a PR modifies it
+def validate_trigger_workflow(data: bytes) -> bool:
+    try:
+        text = data.decode("utf-8", errors="strict")
+    except UnicodeDecodeError:
+        return False
+    doc = _parse_yaml_mapping(text)
+    if doc is None:
+        return False
+    allowed_top = {"name", "on", "concurrency", "permissions", "jobs"}
+    if not set(doc) <= allowed_top:
+        return False
+    if doc.get("name") != TRIGGER_WORKFLOW_NAME:
+        return False
+    if doc.get("permissions") != {}:
+        return False
+    if "concurrency" in doc:
+        concurrency = doc["concurrency"]
+        if not isinstance(concurrency, dict):
+            return False
+        if "github.event.pull_request.number" not in str(concurrency.get("group") or ""):
+            return False
+    on_cfg = doc.get("on")
+    if not isinstance(on_cfg, dict) or set(on_cfg) != {"pull_request"}:
+        return False
+    pr_cfg = on_cfg["pull_request"]
+    if not isinstance(pr_cfg, dict) or set(pr_cfg) != {"types"}:
+        return False
+    types = pr_cfg["types"]
+    if not isinstance(types, list) or not all(isinstance(item, str) for item in types):
+        return False
+    if not set(types) >= REQUIRED_PR_TRIGGER_TYPES:
+        return False
+    jobs = doc.get("jobs")
+    if not isinstance(jobs, dict) or not jobs:
+        return False
+    allowed_job_keys = {"name", "runs-on", "timeout-minutes", "steps"}
+    allowed_step_keys = {"name", "id", "run", "shell"}
+    for job in jobs.values():
+        if not isinstance(job, dict) or not set(job) <= allowed_job_keys:
+            return False
+        if not isinstance(job.get("runs-on"), str) or not job["runs-on"].strip():
+            return False
+        steps = job.get("steps")
+        if not isinstance(steps, list) or not steps:
+            return False
+        has_run = False
+        for step in steps:
+            if not isinstance(step, dict) or not set(step) <= allowed_step_keys:
+                return False
+            run_cmd = step.get("run")
+            if isinstance(run_cmd, str) and run_cmd.strip():
+                has_run = True
+        if not has_run:
+            return False
+    return True
+
+
+# Reject PR edits that delete or weaken the pull_request trigger workflow
+def scan_pr_trigger_workflow(repo_root: Path, base: str, head: str) -> list[str]:
+    base_oid = _commit_oid(repo_root, base)
+    head_oid = _commit_oid(repo_root, head)
+    merge_base = _git(repo_root, "merge-base", base_oid, head_oid).decode().strip()
+    changed = _git(
+        repo_root,
+        "diff",
+        "--no-renames",
+        "--name-only",
+        "-z",
+        f"{merge_base}..{head_oid}",
+        "--",
+        TRIGGER_WORKFLOW_PATH,
+    )
+    if not changed:
+        return []
+    tree_entry = _git(repo_root, "ls-tree", "-z", head_oid, "--", TRIGGER_WORKFLOW_PATH).split(
+        b"\x00"
+    )[0]
+    if not tree_entry:
+        return [f"{POLICY_PREFIX}invalid-privacy-trigger:1"]
+    meta, _, _ = tree_entry.decode("utf-8", errors="replace").partition("\t")
+    fields = meta.split()
+    if len(fields) != 3 or fields[1] != "blob" or fields[0] not in {"100644", "100755"}:
+        return [f"{POLICY_PREFIX}invalid-privacy-trigger:1"]
+    data = _git(repo_root, "cat-file", "blob", fields[2])
+    if not validate_trigger_workflow(data):
+        return [f"{POLICY_PREFIX}invalid-privacy-trigger:1"]
+    return []
+
+
+# Flatten paginated `gh api --paginate --slurp` responses into PR records
+def _flatten_open_prs(raw: Any) -> list[dict[str, Any]]:
+    if not isinstance(raw, list):
+        raise SystemExit("open pull-request list must be a JSON array")
+    if not raw:
+        return []
+    if all(isinstance(item, list) for item in raw):
+        flattened: list[dict[str, Any]] = []
+        for page in raw:
+            for item in page:
+                if not isinstance(item, dict):
+                    raise SystemExit("open pull-request entry must be a JSON object")
+                flattened.append(item)
+        return flattened
+    if all(isinstance(item, dict) for item in raw):
+        return list(raw)
+    raise SystemExit("open pull-request list has unexpected shape")
+
+
+# Resolve open PRs matching `workflow_run.head_sha` without using untrusted fork payloads
+def resolve_workflow_run(
+    event_path: Path, open_prs_path: Path, output_events_dir: Path
+) -> tuple[bool, str | None, list[int]]:
+    event = json.loads(event_path.read_text(encoding="utf-8"))
+    if not isinstance(event, dict):
+        raise SystemExit("workflow_run event must be a JSON object")
+    workflow_run = event.get("workflow_run")
+    if not isinstance(workflow_run, dict):
+        raise SystemExit("event is missing workflow_run")
+    output_events_dir.mkdir(parents=True, exist_ok=True)
+    for existing in output_events_dir.glob("*.json"):
+        existing.unlink()
+
+    if str(workflow_run.get("event") or "") != "pull_request":
+        return False, None, []
+
+    head_sha = _validated_sha(workflow_run.get("head_sha"), "workflow_run head_sha")
+    open_prs = _flatten_open_prs(json.loads(open_prs_path.read_text(encoding="utf-8")))
+    matches: list[tuple[int, dict[str, Any]]] = []
+    for pr in open_prs:
+        pr_head = pr.get("head")
+        pr_base = pr.get("base")
+        if not isinstance(pr_head, dict) or not isinstance(pr_base, dict):
+            continue
+        candidate_head = str(pr_head.get("sha") or "").strip().lower()
+        if candidate_head != head_sha:
+            continue
+        number = pr.get("number")
+        if not isinstance(number, int) or isinstance(number, bool) or number <= 0:
+            raise SystemExit("open pull-request entry has invalid number")
+        _validated_sha(pr_base.get("sha"), "PR base sha")
+        matches.append((number, pr))
+
+    if not matches:
+        return False, None, []
+
+    matches.sort(key=lambda pair: pair[0])
+    numbers: list[int] = []
+    for number, pr in matches:
+        numbers.append(number)
+        (output_events_dir / f"{number:06d}.json").write_text(
+            json.dumps({"pull_request": pr}), encoding="utf-8"
+        )
+    return True, head_sha, numbers
+
+
+# Fetch PR head and base commit objects for resolved workflow_run PR events
+def fetch_pr_events(repo_root: Path, events_dir: Path) -> int:
+    event_files = sorted(events_dir.glob("*.json"))
+    if not event_files:
+        raise SystemExit("no resolved PR events to fetch")
+    for event_file in event_files:
+        payload = json.loads(event_file.read_text(encoding="utf-8"))
+        if not isinstance(payload, dict):
+            raise SystemExit("resolved PR event must be a JSON object")
+        pr = payload.get("pull_request")
+        if not isinstance(pr, dict):
+            raise SystemExit("resolved PR event is missing pull_request")
+        number = pr.get("number")
+        if not isinstance(number, int) or isinstance(number, bool) or number <= 0:
+            raise SystemExit("resolved PR event has invalid number")
+        base_sha = _validated_sha((pr.get("base") or {}).get("sha"), "PR base sha")
+        head_sha = _validated_sha((pr.get("head") or {}).get("sha"), "PR head sha")
+        _git(
+            repo_root,
+            "fetch",
+            "--no-tags",
+            "origin",
+            f"+refs/pull/{number}/head:refs/privacy-scan/pull/{number}/head",
+        )
+        for sha in (head_sha, base_sha):
+            if (
+                subprocess.run(
+                    ["git", "cat-file", "-e", f"{sha}^{{commit}}"],
+                    cwd=repo_root,
+                    capture_output=True,
+                    check=False,
+                ).returncode
+                != 0
+            ):
+                _git(repo_root, "fetch", "--no-tags", "origin", sha)
+    return len(event_files)
+
+
+# Scan all resolved PR events produced from one workflow_run trigger
+def scan_github_events_dir(
+    repo_root: Path,
+    events_dir: Path,
+    allowlist: PrivacyAllowlist,
+    private_patterns: list[str],
+) -> tuple[list[str], str]:
+    event_files = sorted(events_dir.glob("*.json"))
+    if not event_files:
+        raise SystemExit("no resolved PR events to scan")
+    findings: list[str] = []
+    summaries: list[str] = []
+    for event_file in event_files:
+        pr_findings, pr_summary = scan_github_event(
+            repo_root, event_file, allowlist, private_patterns
+        )
+        findings.extend(pr_findings)
+        summaries.append(pr_summary)
+    if len(summaries) == 1:
+        return findings, summaries[0]
+    return findings, f"{len(event_files)} PR events ({'; '.join(summaries)})"
+
+
 # Read pull-request or push coordinates without interpolating untrusted text in a shell
 def scan_github_event(
     repo_root: Path,
@@ -674,21 +965,28 @@ def scan_github_event(
     event: dict[str, Any] = json.loads(event_path.read_text(encoding="utf-8"))
     if "pull_request" in event:
         pull_request = event["pull_request"]
+        if not isinstance(pull_request, dict):
+            raise SystemExit("pull_request payload must be a JSON object")
+        head_obj = pull_request.get("head")
+        base_obj = pull_request.get("base")
+        if not isinstance(head_obj, dict) or not isinstance(base_obj, dict):
+            raise SystemExit("pull_request payload is missing head or base")
+        head_sha = _validated_sha(head_obj.get("sha"), "PR head sha")
+        base_sha = _validated_sha(base_obj.get("sha"), "PR base sha")
         findings, commits, blobs = scan_range(
             repo_root,
-            str(pull_request["head"]["sha"]),
-            str(pull_request["base"]["sha"]),
+            head_sha,
+            base_sha,
             False,
             allowlist,
             private_patterns,
         )
+        findings.extend(scan_pr_trigger_workflow(repo_root, base_sha, head_sha))
         findings.extend(
             scan_text(str(pull_request.get("title") or ""), "PR title", private_patterns)
         )
         findings.extend(scan_text(str(pull_request.get("body") or ""), "PR body", private_patterns))
-        findings.extend(
-            scan_text(str(pull_request["head"].get("ref") or ""), "PR branch", private_patterns)
-        )
+        findings.extend(scan_text(str(head_obj.get("ref") or ""), "PR branch", private_patterns))
         return findings, f"{commits} PR commits and {blobs} newly reachable blobs"
 
     before = str(event.get("before") or ZERO_OID)
@@ -770,9 +1068,28 @@ def main(argv: list[str] | None = None) -> int:
         "--all-history", action="store_true", help="scan all history reachable from --head"
     )
     mode.add_argument("--github-event", type=Path, help="scan a GitHub pull_request or push event")
+    mode.add_argument(
+        "--github-events-dir",
+        type=Path,
+        help="scan every resolved GitHub pull-request event JSON in a directory",
+    )
     mode.add_argument("--text-file", type=Path, help="scan one commit/PR metadata file")
     mode.add_argument("--install-hooks", action="store_true", help="install tracked local hooks")
+    mode.add_argument(
+        "--resolve-workflow-run",
+        type=Path,
+        help="resolve open PR events matching a GitHub workflow_run payload",
+    )
+    mode.add_argument(
+        "--fetch-pr-events",
+        type=Path,
+        help="fetch commit objects for resolved PR events in a directory",
+    )
     parser.add_argument("--head", default="HEAD", help="head revision for range/history audit")
+    parser.add_argument("--open-prs-file", type=Path, help="GitHub open PR list JSON file")
+    parser.add_argument(
+        "--output-events-dir", type=Path, help="directory for resolved PR event JSON files"
+    )
     parser.add_argument("--pr-title-file", type=Path, help="scan the proposed pull-request title")
     parser.add_argument("--pr-body-file", type=Path, help="scan the proposed pull-request body")
     parser.add_argument("--label", default="publication text", help="label for --text-file")
@@ -784,6 +1101,23 @@ def main(argv: list[str] | None = None) -> int:
     repo_root = args.repo_root.resolve()
     if args.install_hooks:
         return install_hooks(repo_root)
+    if args.resolve_workflow_run is not None:
+        if args.open_prs_file is None or args.output_events_dir is None:
+            raise SystemExit(
+                "--resolve-workflow-run requires --open-prs-file and --output-events-dir"
+            )
+        has_prs, head_sha, pr_numbers = resolve_workflow_run(
+            args.resolve_workflow_run, args.open_prs_file, args.output_events_dir
+        )
+        print(f"has_prs={'true' if has_prs else 'false'}")
+        if head_sha is not None:
+            print(f"head_sha={head_sha}")
+        if pr_numbers:
+            print("pr_numbers=" + " ".join(str(number) for number in pr_numbers))
+        return 0
+    if args.fetch_pr_events is not None:
+        fetch_pr_events(repo_root, args.fetch_pr_events)
+        return 0
     allowlist = load_allowlist(repo_root / ".github" / "privacy-allowlist.json")
     private_patterns = load_private_patterns(
         repo_root, args.pattern_file, args.require_private_patterns
@@ -807,6 +1141,10 @@ def main(argv: list[str] | None = None) -> int:
     elif args.github_event:
         findings, summary = scan_github_event(
             repo_root, args.github_event, allowlist, private_patterns
+        )
+    elif args.github_events_dir:
+        findings, summary = scan_github_events_dir(
+            repo_root, args.github_events_dir, allowlist, private_patterns
         )
     else:
         text = args.text_file.read_text(encoding="utf-8")

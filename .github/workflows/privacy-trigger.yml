@@ -1,0 +1,19 @@
+name: Publication privacy trigger
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+concurrency:
+  group: privacy-trigger-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  trigger:
+    name: Trigger trusted privacy scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: ":"
