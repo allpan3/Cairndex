@@ -34,6 +34,39 @@ def test_workflow_completion_covers_every_job_and_known_scope_condition():
     assert not workflow["on"]["pull_request"]
 
 
+def test_dependency_audit_runs_cargo_audit_directly_without_check_run_writes():
+    workflow = yaml.load(
+        (SCRIPT.parent.parent / ".github/workflows/ci.yml").read_text(), Loader=yaml.BaseLoader
+    )
+    assert workflow["permissions"] == {"contents": "read"}
+    job = workflow["jobs"]["dependency-audit"]
+    assert "permissions" not in job or (
+        isinstance(job["permissions"], dict) and job["permissions"].get("checks") is None
+    )
+    steps = job["steps"]
+    uses = [step.get("uses", "") for step in steps if "uses" in step]
+    assert not any(entry.startswith("rustsec/audit-check") for entry in uses)
+    for entry in uses:
+        action, ref = entry.split("@", 1)
+        if not action.startswith(("actions/", "github/")):
+            assert len(ref) == 40 and all(ch in "0123456789abcdef" for ch in ref.lower())
+    install_steps = [
+        step for step in steps if step.get("uses", "").startswith("taiki-e/install-action@")
+    ]
+    assert len(install_steps) == 1
+    assert install_steps[0]["with"] == {"tool": "cargo-audit", "fallback": "none"}
+    rust_steps = [step for step in steps if step.get("name") == "Audit Rust dependencies"]
+    assert len(rust_steps) == 1
+    assert rust_steps[0]["working-directory"] == "apps/desktop/src-tauri"
+    assert rust_steps[0]["run"] == "cargo audit --file Cargo.lock --ignore RUSTSEC-2024-0429"
+    toolchain_index = next(
+        index
+        for index, step in enumerate(steps)
+        if step.get("uses", "").startswith("dtolnay/rust-toolchain@")
+    )
+    assert toolchain_index < steps.index(install_steps[0]) < steps.index(rust_steps[0])
+
+
 @pytest.mark.parametrize(
     ("paths", "mode"),
     [
