@@ -493,10 +493,14 @@ onward. Entries under `Unreleased` ship in the next tagged release.
   CodeQL no longer analyzes test code. Workflows use the current setup, cache,
   dependency-review, Buildx and SBOM actions and the unified `actions/attest` v4 for
   provenance and SBOM attestations.
-- **Dependency updates.** GitHub Actions, the desktop Tauri crates and CLI, and the web
-  runtime and development dependencies, including Vitest 5, React 19.3, Vite 8.3 and
-  Playwright 1.64. The desktop keymap test pins muda 0.20. Dependabot no longer proposes
-  major `@types/node` versions beyond the Node 22 runtime.
+- **Dependency updates.** GitHub Actions, server `smbprotocol` 1.17.0, the desktop
+  Tauri crates and CLI (`@tauri-apps/cli` 2.12.6), and the web runtime and development
+  dependencies, including Vitest 5.1, React 19.3, Vite 8.4, TypeScript 6.0, ESLint
+  10.16, TanStack Query 5.108, and Playwright 1.65 (with `cross-spawn` 7.1.2 and
+  `minimatch` 11.0.10 resolving npm audit advisories). The desktop keymap test pins
+  `muda` 0.20; Dependabot ignores `muda`, uses `uv` for `/apps/server` so Python updates
+  rewrite `uv.lock`, and no longer proposes major `@types/node` versions beyond the
+  Node 22 runtime.
 - **Distribution.** Development bundles share checksum-verified media tools from an
   isolated cache, and production bundles copy them. CI covers launcher behavior and
   Keychain identity continuity, and signing diagnostics report fixed error categories.

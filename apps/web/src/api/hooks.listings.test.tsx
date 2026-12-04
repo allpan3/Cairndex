@@ -254,6 +254,7 @@ test('a listing fetch already in flight cannot land on top of the drop', async (
         return page(['b1', 'b2'])
       },
       initialPageParam: 0,
+      getNextPageParam: () => undefined,
     })
     .catch(() => undefined)
   api.batchUpdate.mockResolvedValue({ updated: 1 })
