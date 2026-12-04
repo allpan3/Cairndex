@@ -62,7 +62,10 @@ privacy-only required-check notification does not establish completion.
 ## Dependency audits and code scanning
 
 The audit job checks both npm lockfiles at high severity, the complete Python
-lock, and the Rust lock. The Rust audit carries one narrow exception:
+lock, and `apps/desktop/src-tauri/Cargo.lock` directly with `cargo audit`
+installed from checksum-verified prebuilt binaries via `taiki-e/install-action`
+(`fallback: none`), without `checks: write` or publishing a separate GitHub
+Check Run. The Rust audit carries one narrow exception:
 `RUSTSEC-2024-0429` applies to `glib::VariantStrIter` in `glib` 0.18.5. Cairndex
 does not call that API, the crate enters only through Tauri/wry's Linux GTK 0.18
 dependency graph, and it is not part of the Apple Silicon release artifact. The
