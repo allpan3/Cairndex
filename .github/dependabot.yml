@@ -10,7 +10,7 @@ updates:
       actions:
         patterns: ["*"]
 
-  - package-ecosystem: pip
+  - package-ecosystem: uv
     directory: /apps/server
     schedule:
       interval: weekly
@@ -55,6 +55,9 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    ignore:
+      # Tracked manually with `tauri` so keymap tests validate against Tauri's vendored parser.
+      - dependency-name: "muda"
     groups:
       desktop-rust:
         patterns: ["*"]
@@ -65,6 +68,10 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    ignore:
+      # Base images track apps/server/.python-version (3.12); bumping python past 3.12 breaks non-root /opt/venv permissions.
+      - dependency-name: "python"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
     groups:
       container-bases:
         patterns: ["*"]
