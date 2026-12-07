@@ -68,6 +68,10 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    ignore:
+      # Base images track apps/server/.python-version (3.12); bumping python past 3.12 breaks non-root /opt/venv permissions.
+      - dependency-name: "python"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
     groups:
       container-bases:
         patterns: ["*"]
