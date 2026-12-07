@@ -107,7 +107,7 @@ jobs:
       # produces the binaries strangers download, so a repointed tag must not be
       # able to change what runs here. dtolnay/rust-toolchain stays on @stable
       # because that moving branch is its version selector, not a code pin.
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: apps/desktop/src-tauri -> target
           key: ${{ matrix.rust_target }}
@@ -130,7 +130,7 @@ jobs:
         working-directory: apps/web
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.11.23"
           enable-cache: true
@@ -220,7 +220,7 @@ jobs:
         run: mkdir -p release-artifacts
         working-directory: ${{ github.workspace }}
       - name: Generate app SPDX SBOM
-        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           path: apps/desktop/src-tauri/target/${{ matrix.rust_target }}/release/bundle/macos/Cairndex.app
           format: spdx-json
@@ -337,7 +337,7 @@ jobs:
       # because the release artifacts bundle a GPL ffmpeg and the written offer
       # has to travel with them (ADR-0019 §3).
       - name: Draft the release
-        uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}
           draft: true
