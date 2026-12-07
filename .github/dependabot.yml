@@ -4,17 +4,19 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
+    open-pull-requests-limit: 1
     groups:
       actions:
         patterns: ["*"]
 
+  # Application package managers pause scheduled version-update PRs so upgrades
+  # land in intentional tested batches while ignore rules and CI audits stay active.
   - package-ecosystem: uv
     directory: /apps/server
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
+    open-pull-requests-limit: 0
     groups:
       python-runtime:
         dependency-type: production
@@ -26,8 +28,8 @@ updates:
   - package-ecosystem: npm
     directory: /apps/web
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
+    open-pull-requests-limit: 0
     ignore:
       # A new major describes Node APIs that the Node 22 runtime in CI lacks.
       - dependency-name: "@types/node"
@@ -43,8 +45,8 @@ updates:
   - package-ecosystem: npm
     directory: /apps/desktop
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
+    open-pull-requests-limit: 0
     groups:
       desktop-npm:
         patterns: ["*"]
@@ -53,8 +55,8 @@ updates:
   - package-ecosystem: cargo
     directory: /apps/desktop/src-tauri
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
+    open-pull-requests-limit: 0
     ignore:
       # Tracked manually with `tauri` so keymap tests validate against Tauri's vendored parser.
       - dependency-name: "muda"
@@ -66,8 +68,8 @@ updates:
   - package-ecosystem: docker
     directory: /infra/docker
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
+    open-pull-requests-limit: 0
     ignore:
       # Base images track apps/server/.python-version (3.12); bumping python past 3.12 breaks non-root /opt/venv permissions.
       - dependency-name: "python"
