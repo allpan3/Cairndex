@@ -488,17 +488,26 @@ onward. Entries under `Unreleased` ship in the next tagged release.
 
 - **CI.** One CI result job gates `main`, with job scopes for documentation and backend
   tests, slow-test reporting and memory-backed bulk fixtures; source-operation and
-  backup safety tests stay on disk. CI fails when the committed `openapi.json` or
+  backup safety tests stay on disk, and backend static checks also cover
+  `infra/privacy_gate.py`. Publication privacy avoids `pull_request_target` by pairing
+  an unprivileged `pull_request` trigger workflow (`.github/workflows/privacy-trigger.yml`)
+  with a trusted `workflow_run` scanner (`.github/workflows/privacy.yml`) on `main`
+  that validates trigger-workflow integrity and posts `publication-privacy/trusted`
+  without checking out PR code. CI fails when the committed `openapi.json` or
   `schema.d.ts` no longer matches the server, and `gen:api` pins its generator version.
   CodeQL no longer analyzes test code. The Rust dependency audit installs a
   checksum-verified `cargo-audit` binary and runs `cargo audit` directly without
   `checks: write` or separate GitHub Check Run writes. Workflows use the current
   setup, cache, dependency-review, Buildx and SBOM actions and the unified
   `actions/attest` v4 for provenance and SBOM attestations.
-- **Dependency updates.** GitHub Actions, the desktop Tauri crates and CLI, and the web
-  runtime and development dependencies, including Vitest 5, React 19.3, Vite 8.3 and
-  Playwright 1.64. The desktop keymap test pins muda 0.20. Dependabot no longer proposes
-  major `@types/node` versions beyond the Node 22 runtime.
+- **Dependency updates.** GitHub Actions, server `smbprotocol` 1.17.0, the desktop
+  Tauri crates and CLI (`@tauri-apps/cli` 2.12.6), and the web runtime and development
+  dependencies, including Vitest 5.1, React 19.3, Vite 8.4, TypeScript 6.0, ESLint
+  10.16, TanStack Query 5.108, and Playwright 1.65 (with `cross-spawn` 7.1.2,
+  `minimatch` 11.0.10, and `serde_json` 1.0.157 resolving audit advisories). The desktop
+  keymap test pins `muda` 0.20; Dependabot ignores `muda`, pins container base `python`
+  updates to 3.12, uses `uv` for `/apps/server` so Python updates rewrite `uv.lock`, and
+  no longer proposes major `@types/node` versions beyond the Node 22 runtime.
 - **Distribution.** Development bundles share checksum-verified media tools from an
   isolated cache, and production bundles copy them. CI covers launcher behavior and
   Keychain identity continuity, and signing diagnostics report fixed error categories.
