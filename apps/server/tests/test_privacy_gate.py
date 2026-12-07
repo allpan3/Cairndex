@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import builtins
 import hashlib
 import importlib.util
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 _SCRIPT = Path(__file__).resolve().parents[3] / "infra" / "privacy_gate.py"
 _spec = importlib.util.spec_from_file_location("privacy_gate", _SCRIPT)
@@ -35,7 +38,7 @@ def git(repo: Path, *args: str) -> str:
 def initialized_repo(tmp_path: Path) -> Path:
     repo = tmp_path / "repo"
     repo.mkdir()
-    git(repo, "init", "-q")
+    git(repo, "init", "-b", "main", "-q")
     git(repo, "config", "user.name", "Synthetic Contributor")
     git(repo, "config", "user.email", "you@example.com")
     return repo
@@ -539,3 +542,408 @@ def test_linked_worktree_reads_the_clone_pattern_file(tmp_path: Path, monkeypatc
     git(repo, "worktree", "add", "-q", "--detach", str(worktree))
     patterns = privacy_gate.load_private_patterns(worktree, [], True)
     assert patterns == ["synthetic-private-literal"]
+
+
+def _block_pyyaml(monkeypatch: pytest.MonkeyPatch) -> None:
+    real_import = builtins.__import__
+    real_import_module = privacy_gate.importlib.import_module
+
+    def guarded_import(name: str, *args: object, **kwargs: object) -> object:
+        if name == "yaml":
+            raise ImportError("PyYAML blocked to exercise Ruby/yq fallback")
+        return real_import(name, *args, **kwargs)  # type: ignore[arg-type]
+
+    def guarded_import_module(name: str, package: str | None = None) -> object:
+        if name == "yaml":
+            raise ImportError("PyYAML blocked to exercise Ruby/yq fallback")
+        return real_import_module(name, package)
+
+    monkeypatch.setattr(builtins, "__import__", guarded_import)
+    monkeypatch.setattr(privacy_gate.importlib, "import_module", guarded_import_module)
+
+
+def test_tracked_privacy_workflows_keep_unprivileged_trigger_and_trusted_workflow_run(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    repo_root = _SCRIPT.parents[1]
+    trigger_bytes = (repo_root / privacy_gate.TRIGGER_WORKFLOW_PATH).read_bytes()
+    assert privacy_gate.validate_trigger_workflow(trigger_bytes)
+    if shutil.which("ruby") is not None or shutil.which("yq") is not None:
+        _block_pyyaml(monkeypatch)
+        assert privacy_gate.validate_trigger_workflow(trigger_bytes)
+
+    privacy_doc = yaml.load(
+        (repo_root / ".github/workflows/privacy.yml").read_text(encoding="utf-8"),
+        Loader=yaml.BaseLoader,
+    )
+    assert "pull_request_target" not in privacy_doc["on"]
+    assert privacy_doc["on"]["workflow_run"] == {
+        "workflows": [privacy_gate.TRIGGER_WORKFLOW_NAME],
+        "types": ["completed"],
+    }
+    assert set(privacy_doc["on"]) >= {"workflow_run", "push", "workflow_dispatch"}
+    assert privacy_doc["permissions"] == {"contents": "read", "statuses": "write"}
+    assert "github.event.workflow_run.head_sha" in privacy_doc["concurrency"]["group"]
+    checkout = privacy_doc["jobs"]["privacy"]["steps"][0]
+    assert checkout["with"]["fetch-depth"] == "0"
+    assert checkout["with"]["persist-credentials"] == "false"
+    assert checkout["with"]["ref"] == "${{ github.sha }}"
+
+
+def test_validate_trigger_workflow_rejects_weakened_or_filtered_variants(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    valid_text = (_SCRIPT.parents[1] / privacy_gate.TRIGGER_WORKFLOW_PATH).read_text(
+        encoding="utf-8"
+    )
+    bad_variants = [
+        valid_text.replace(", edited", ""),
+        valid_text.replace(", ready_for_review", ""),
+        valid_text.replace(
+            "types: [opened, synchronize, reopened, edited, ready_for_review]",
+            "types: [opened, synchronize, reopened, edited, ready_for_review]\n"
+            "    paths-ignore: ['docs/**']",
+        ),
+        valid_text.replace(privacy_gate.TRIGGER_WORKFLOW_NAME, "Other trigger"),
+        valid_text.replace("permissions: {}", "permissions:\n  contents: read"),
+        valid_text.replace(
+            "privacy-trigger-${{ github.event.pull_request.number }}",
+            "privacy-trigger-shared",
+        ),
+        valid_text.replace(
+            "    runs-on: ubuntu-latest",
+            "    if: github.event.action == 'opened'\n    runs-on: ubuntu-latest",
+        ),
+        valid_text.replace(
+            '      - run: ":"',
+            "      - uses: actions/checkout@v7\n        run: ':'",
+        ),
+        valid_text.replace(
+            '      - run: ":"',
+            "      - if: false\n        run: ':'",
+        ),
+        valid_text.replace('      - run: ":"', '      - run: "   "'),
+        valid_text + "env:\n  EXTRA: '1'\n",
+        "not: [valid: yaml",
+    ]
+    for variant in bad_variants:
+        assert not privacy_gate.validate_trigger_workflow(variant.encode("utf-8"))
+    assert not privacy_gate.validate_trigger_workflow(b"\xff\xfe")
+
+    if shutil.which("ruby") is not None or shutil.which("yq") is not None:
+        _block_pyyaml(monkeypatch)
+        for variant in bad_variants:
+            assert not privacy_gate.validate_trigger_workflow(variant.encode("utf-8"))
+
+
+def test_scan_github_event_validates_modified_trigger_workflow(tmp_path: Path):
+    repo = initialized_repo(tmp_path)
+    allowlist_dest = repo / ".github" / "privacy-allowlist.json"
+    allowlist_dest.parent.mkdir(parents=True)
+    allowlist_dest.write_text(
+        (_SCRIPT.parents[1] / ".github" / "privacy-allowlist.json").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    trigger_path = repo / privacy_gate.TRIGGER_WORKFLOW_PATH
+    trigger_path.parent.mkdir(parents=True, exist_ok=True)
+    valid_bytes = (_SCRIPT.parents[1] / privacy_gate.TRIGGER_WORKFLOW_PATH).read_bytes()
+    trigger_path.write_bytes(valid_bytes)
+    (repo / "docs").mkdir()
+    (repo / "docs" / "readme.md").write_text("synthetic\n", encoding="utf-8")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "base with trigger workflow")
+    base = git(repo, "rev-parse", "HEAD")
+
+    (repo / "docs" / "readme.md").write_text("synthetic update\n", encoding="utf-8")
+    git(repo, "add", "docs/readme.md")
+    git(repo, "commit", "-qm", "unrelated doc change")
+    clean_head = git(repo, "rev-parse", "HEAD")
+
+    def scan_pr(head: str) -> list[str]:
+        event_path = tmp_path / f"event-{head[:8]}.json"
+        event_path.write_text(
+            json.dumps(
+                {
+                    "pull_request": {
+                        "base": {"sha": base},
+                        "head": {"sha": head, "ref": "feature/synthetic"},
+                        "title": "Synthetic PR",
+                        "body": "Synthetic body",
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+        findings, _ = privacy_gate.scan_github_event(
+            repo, event_path, privacy_gate.load_allowlist(), []
+        )
+        return findings
+
+    assert scan_pr(clean_head) == []
+
+    weakened = valid_bytes.decode("utf-8").replace(", edited", "")
+    trigger_path.write_text(weakened, encoding="utf-8")
+    git(repo, "add", privacy_gate.TRIGGER_WORKFLOW_PATH)
+    git(repo, "commit", "-qm", "weaken trigger workflow")
+    assert f"{privacy_gate.POLICY_PREFIX}invalid-privacy-trigger:1" in scan_pr(
+        git(repo, "rev-parse", "HEAD")
+    )
+
+    trigger_path.unlink()
+    trigger_path.symlink_to("../privacy.yml")
+    git(repo, "add", privacy_gate.TRIGGER_WORKFLOW_PATH)
+    git(repo, "commit", "-qm", "replace trigger with symlink")
+    assert f"{privacy_gate.POLICY_PREFIX}invalid-privacy-trigger:1" in scan_pr(
+        git(repo, "rev-parse", "HEAD")
+    )
+
+    trigger_path.unlink()
+    git(repo, "add", "-u")
+    git(repo, "commit", "-qm", "delete trigger workflow")
+    assert f"{privacy_gate.POLICY_PREFIX}invalid-privacy-trigger:1" in scan_pr(
+        git(repo, "rev-parse", "HEAD")
+    )
+
+
+def test_resolve_workflow_run_handles_fork_prs_pagination_and_stale_heads(tmp_path: Path):
+    base_sha = "a" * 40
+    head_sha = "b" * 40
+    other_sha = "c" * 40
+    events_dir = tmp_path / "pr-events"
+    events_dir.mkdir()
+    (events_dir / "stale.json").write_text("{}", encoding="utf-8")
+
+    event_path = tmp_path / "workflow_run.json"
+    event_path.write_text(
+        json.dumps(
+            {
+                "workflow_run": {
+                    "event": "pull_request",
+                    "head_sha": head_sha.upper(),
+                    # GitHub omits pull_requests on fork PR workflow_run events.
+                    "pull_requests": [],
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    open_prs_path = tmp_path / "open-prs.json"
+    open_prs_path.write_text(
+        json.dumps(
+            [
+                [
+                    {
+                        "number": 12,
+                        "title": "Other PR",
+                        "body": "Body",
+                        "base": {"sha": base_sha},
+                        "head": {"sha": other_sha, "ref": "other"},
+                    }
+                ],
+                [
+                    {
+                        "number": 156,
+                        "title": "Synthetic fork PR",
+                        "body": "Synthetic body",
+                        "base": {"sha": base_sha},
+                        "head": {"sha": head_sha, "ref": "fork-branch"},
+                    },
+                    {
+                        "number": 99,
+                        "title": "Duplicate head PR",
+                        "body": "Synthetic body",
+                        "base": {"sha": base_sha},
+                        "head": {"sha": head_sha, "ref": "mirror-branch"},
+                    },
+                ],
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    has_prs, resolved_head, numbers = privacy_gate.resolve_workflow_run(
+        event_path, open_prs_path, events_dir
+    )
+    assert has_prs is True
+    assert resolved_head == head_sha
+    assert numbers == [99, 156]
+    assert not (events_dir / "stale.json").exists()
+    assert sorted(path.name for path in events_dir.glob("*.json")) == [
+        "000099.json",
+        "000156.json",
+    ]
+
+    # Non-matching head_sha (e.g. PR force-pushed or closed) resolves cleanly to no PRs.
+    open_prs_path.write_text(
+        json.dumps(
+            [
+                [
+                    {
+                        "number": 156,
+                        "base": {"sha": base_sha},
+                        "head": {"sha": other_sha, "ref": "updated-branch"},
+                    }
+                ]
+            ]
+        ),
+        encoding="utf-8",
+    )
+    assert privacy_gate.resolve_workflow_run(event_path, open_prs_path, events_dir) == (
+        False,
+        None,
+        [],
+    )
+    assert list(events_dir.glob("*.json")) == []
+
+    # Non-pull_request workflow_run events are ignored.
+    event_path.write_text(
+        json.dumps({"workflow_run": {"event": "push", "head_sha": head_sha}}),
+        encoding="utf-8",
+    )
+    assert privacy_gate.resolve_workflow_run(event_path, open_prs_path, events_dir) == (
+        False,
+        None,
+        [],
+    )
+
+
+def test_fetch_pr_events_and_scan_github_events_dir(tmp_path: Path):
+    upstream = tmp_path / "upstream.git"
+    subprocess.run(["git", "init", "--bare", "-b", "main", "-q", str(upstream)], check=True)
+
+    work_parent = tmp_path / "work"
+    work_parent.mkdir()
+    work = initialized_repo(work_parent)
+    (work / ".github").mkdir()
+    (work / ".github" / "privacy-allowlist.json").write_text(
+        (_SCRIPT.parents[1] / ".github" / "privacy-allowlist.json").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    (work / "docs").mkdir()
+    (work / "docs" / "readme.md").write_text("synthetic\n", encoding="utf-8")
+    git(work, "add", ".")
+    git(work, "commit", "-qm", "base")
+    base_sha = git(work, "rev-parse", "HEAD")
+    git(work, "remote", "add", "origin", str(upstream))
+    git(work, "push", "-q", "origin", f"{base_sha}:refs/heads/main")
+
+    (work / "docs" / "pr.md").write_text("synthetic pr content\n", encoding="utf-8")
+    git(work, "add", "docs/pr.md")
+    git(work, "commit", "-qm", "pr commit")
+    head_sha = git(work, "rev-parse", "HEAD")
+    git(work, "push", "-q", "origin", f"{head_sha}:refs/pull/42/head")
+
+    clone = tmp_path / "clone"
+    subprocess.run(["git", "clone", "-b", "main", "-q", str(upstream), str(clone)], check=True)
+    clone_allowlist = privacy_gate.load_allowlist(clone / ".github" / "privacy-allowlist.json")
+    events_dir = tmp_path / "events"
+    events_dir.mkdir()
+    (events_dir / "000042.json").write_text(
+        json.dumps(
+            {
+                "pull_request": {
+                    "number": 42,
+                    "base": {"sha": base_sha},
+                    "head": {"sha": head_sha, "ref": "feature/synthetic"},
+                    "title": "Synthetic PR",
+                    "body": "Synthetic body",
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert privacy_gate.fetch_pr_events(clone, events_dir) == 1
+    findings, summary = privacy_gate.scan_github_events_dir(clone, events_dir, clone_allowlist, [])
+    assert findings == []
+    assert "1 PR commits" in summary
+
+    # Also fail closed if any resolved PR in the directory has sensitive PR metadata.
+    (events_dir / "000043.json").write_text(
+        json.dumps(
+            {
+                "pull_request": {
+                    "number": 43,
+                    "base": {"sha": base_sha},
+                    "head": {"sha": head_sha, "ref": "feature/synthetic"},
+                    "title": github_token(),
+                    "body": "Synthetic body",
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    findings, summary = privacy_gate.scan_github_events_dir(clone, events_dir, clone_allowlist, [])
+    assert "PR title:1: GitHub credential" in findings
+    assert "2 PR events" in summary
+
+    # CLI flags used by .github/workflows/privacy.yml work end-to-end.
+    cli_events = tmp_path / "cli-events"
+    wf_event = tmp_path / "wf-event.json"
+    open_prs = tmp_path / "open-prs.json"
+    wf_event.write_text(
+        json.dumps({"workflow_run": {"event": "pull_request", "head_sha": head_sha}}),
+        encoding="utf-8",
+    )
+    open_prs.write_text(
+        json.dumps(
+            [
+                [
+                    {
+                        "number": 42,
+                        "base": {"sha": base_sha},
+                        "head": {"sha": head_sha, "ref": "feature/synthetic"},
+                        "title": "Synthetic PR",
+                        "body": "Synthetic body",
+                    }
+                ]
+            ]
+        ),
+        encoding="utf-8",
+    )
+    resolved = subprocess.run(
+        [
+            sys.executable,
+            str(_SCRIPT),
+            "--resolve-workflow-run",
+            str(wf_event),
+            "--open-prs-file",
+            str(open_prs),
+            "--output-events-dir",
+            str(cli_events),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert resolved.stdout.splitlines() == [
+        "has_prs=true",
+        f"head_sha={head_sha}",
+        "pr_numbers=42",
+    ]
+    subprocess.run(
+        [
+            sys.executable,
+            str(_SCRIPT),
+            "--fetch-pr-events",
+            str(cli_events),
+            "--repo-root",
+            str(clone),
+        ],
+        check=True,
+    )
+    scanned = subprocess.run(
+        [
+            sys.executable,
+            str(_SCRIPT),
+            "--github-events-dir",
+            str(cli_events),
+            "--repo-root",
+            str(clone),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert scanned.returncode == 0, scanned.stderr
+    assert "privacy gate OK: 1 PR commits" in scanned.stdout

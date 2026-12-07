@@ -97,14 +97,24 @@ do not replace a pin with a moving major, tag, or branch.
 
 ## Publication privacy
 
-`.github/workflows/privacy.yml` runs independently for every push to `main` and
-for PR open, synchronization, reopen, edit, and ready-for-review events. Its
-`pull_request_target` path executes the base branch's trusted workflow and
-scanner, fetches but never checks out PR objects, grants no contents write, and
-posts `publication-privacy/trusted` to the exact PR head. Changing the scanner
-in a PR therefore cannot make that PR pass. GitHub has no access to the owner's
-local literal profile, so a green remote check complements rather than replaces
-the pre-publication local gate.
+`.github/workflows/privacy-trigger.yml` runs an unprivileged, zero-permission
+`pull_request` trigger on PR open, synchronization, reopen, edit, and
+ready-for-review events without calling external actions, and
+`.github/workflows/privacy.yml` runs on `workflow_run` (`completed`) as well as
+pushes to `main` and manual dispatch. For pull requests, `privacy.yml` checks
+out only the trusted default-branch implementation (`actions/checkout` on `main`),
+resolves open pull requests matching `workflow_run.head_sha` via the GitHub API
+(covering fork PRs where `workflow_run.pull_requests` is empty), fetches and
+scans the PR commits and metadata without checking out PR code, verifies that any
+PR edit to `.github/workflows/privacy-trigger.yml` preserves required triggers,
+empty permissions, and absence of path/branch/job/step filters, and posts
+`publication-privacy/trusted` (`contents: read`, `statuses: write`) to the exact
+PR head. Changing the scanner in a PR therefore cannot make that PR pass, and
+unmergeable PRs or unapproved first-time fork PRs stay gated because
+`pull_request` triggers do not run until conflicts are resolved or a maintainer
+approves the run. GitHub has no access to the owner's local literal profile, so
+a green remote check complements rather than replaces the pre-publication local
+gate.
 
 A PR that deliberately changes the binary/root allowlist must land before a
 separate PR uses the new allowance. Keep that prerequisite PR limited to the

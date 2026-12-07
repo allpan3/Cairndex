@@ -488,7 +488,12 @@ onward. Entries under `Unreleased` ship in the next tagged release.
 
 - **CI.** One CI result job gates `main`, with job scopes for documentation and backend
   tests, slow-test reporting and memory-backed bulk fixtures; source-operation and
-  backup safety tests stay on disk. CI fails when the committed `openapi.json` or
+  backup safety tests stay on disk, and backend static checks also cover
+  `infra/privacy_gate.py`. Publication privacy avoids `pull_request_target` by pairing
+  an unprivileged `pull_request` trigger workflow (`.github/workflows/privacy-trigger.yml`)
+  with a trusted `workflow_run` scanner (`.github/workflows/privacy.yml`) on `main`
+  that validates trigger-workflow integrity and posts `publication-privacy/trusted`
+  without checking out PR code. CI fails when the committed `openapi.json` or
   `schema.d.ts` no longer matches the server, and `gen:api` pins its generator version.
   CodeQL no longer analyzes test code. Workflows use the current setup, cache,
   dependency-review, Buildx and SBOM actions and the unified `actions/attest` v4 for
