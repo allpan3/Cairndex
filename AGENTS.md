@@ -217,14 +217,17 @@ just privacy-pr origin/main /tmp/pr-title.txt /tmp/pr-body.md HEAD
 
 The pre-commit hook scans exact staged bytes and paths; the commit-msg hook scans the
 message; the pre-push hook scans every ref update and uses a whole-history audit for a
-new remote ref. `.github/workflows/privacy.yml` repeats the object and PR-metadata scan
-on open, synchronization, reopen, edit, and ready-for-review events. Its
-`pull_request_target` job executes only the trusted base implementation, never checks
-out PR files, and posts `publication-privacy/trusted` to the exact PR head, so a PR
-cannot weaken its own scanner. That context must be a required check on `main` once the
-workflow is present there. The GitHub check is defense in depth: it has no access to
-local owner-specific literals, so it never replaces the local gate and human
-inspection.
+new remote ref. `.github/workflows/privacy-trigger.yml` triggers unprivileged
+`pull_request` runs on open, synchronization, reopen, edit, and ready-for-review events,
+and `.github/workflows/privacy.yml` follows via `workflow_run` on `main`. The trusted
+`workflow_run` job executes only the default branch's workflow and scanner, resolves
+matching open PRs (including forks) from the GitHub API by `head_sha`, verifies any PR
+modification to `privacy-trigger.yml` stays intact and filter-free, never executes PR
+code, and posts `publication-privacy/trusted` to the exact PR head, so a PR cannot
+weaken its own scanner or bypass required checks. That context must be a required check
+on `main` once the workflow is present there. The GitHub check is defense in depth: it
+has no access to local owner-specific literals, so it never replaces the local gate and
+human inspection.
 
 If user data is found in an unpushed commit, rewrite it out of every affected local ref
 and prove the old blob and commits are unreachable before pushing. If it is found after
