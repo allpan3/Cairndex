@@ -501,11 +501,11 @@ onward. Entries under `Unreleased` ship in the next tagged release.
 - **Dependency updates.** GitHub Actions, server `smbprotocol` 1.17.0, the desktop
   Tauri crates and CLI (`@tauri-apps/cli` 2.12.6), and the web runtime and development
   dependencies, including Vitest 5.1, React 19.3, Vite 8.4, TypeScript 6.0, ESLint
-  10.16, TanStack Query 5.108, and Playwright 1.65 (with `cross-spawn` 7.1.2 and
-  `minimatch` 11.0.10 resolving npm audit advisories). The desktop keymap test pins
-  `muda` 0.20; Dependabot ignores `muda`, pins container base `python` updates to 3.12,
-  uses `uv` for `/apps/server` so Python updates rewrite `uv.lock`, and no longer
-  proposes major `@types/node` versions beyond the Node 22 runtime.
+  10.16, TanStack Query 5.108, and Playwright 1.65 (with `cross-spawn` 7.1.2,
+  `minimatch` 11.0.10, and `serde_json` 1.0.157 resolving audit advisories). The desktop
+  keymap test pins `muda` 0.20; Dependabot ignores `muda`, pins container base `python`
+  updates to 3.12, uses `uv` for `/apps/server` so Python updates rewrite `uv.lock`, and
+  no longer proposes major `@types/node` versions beyond the Node 22 runtime.
 - **Distribution.** Development bundles share checksum-verified media tools from an
   isolated cache, and production bundles copy them. CI covers launcher behavior and
   Keychain identity continuity, and signing diagnostics report fixed error categories.
