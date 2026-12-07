@@ -75,9 +75,12 @@ every other Rust advisory still fails CI.
 
 CodeQL analyzes Python and JavaScript/TypeScript on pushes, pull requests, and a
 weekly schedule. Dependency review rejects a pull request that introduces a
-known high-or-critical vulnerability. Dependabot checks GitHub Actions, Python,
-npm, Cargo, and Docker dependencies weekly; grouped minor/patch updates keep its
-pull-request volume bounded. Vulnerability reports belong in GitHub's private
+known high-or-critical vulnerability. Dependabot proposes grouped GitHub Actions
+updates monthly (`.github/dependabot.yml`) while pausing scheduled
+version-update PRs (`open-pull-requests-limit: 0`) for Python (`uv`), npm,
+Cargo, and Docker packages in favor of intentional batch upgrades; GitHub
+security alerts and CI's `Dependency audit` stay active across all ecosystems.
+Vulnerability reports belong in GitHub's private
 reporting flow described by [`SECURITY.md`](../SECURITY.md), never in a public
 issue containing real owner data.
 
