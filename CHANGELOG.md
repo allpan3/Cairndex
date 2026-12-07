@@ -495,9 +495,11 @@ onward. Entries under `Unreleased` ship in the next tagged release.
   that validates trigger-workflow integrity and posts `publication-privacy/trusted`
   without checking out PR code. CI fails when the committed `openapi.json` or
   `schema.d.ts` no longer matches the server, and `gen:api` pins its generator version.
-  CodeQL no longer analyzes test code. Workflows use the current setup, cache,
-  dependency-review, Buildx and SBOM actions and the unified `actions/attest` v4 for
-  provenance and SBOM attestations.
+  CodeQL no longer analyzes test code. The Rust dependency audit installs a
+  checksum-verified `cargo-audit` binary and runs `cargo audit` directly without
+  `checks: write` or separate GitHub Check Run writes. Workflows use the current
+  setup, cache, dependency-review, Buildx and SBOM actions and the unified
+  `actions/attest` v4 for provenance and SBOM attestations.
 - **Dependency updates.** GitHub Actions, server `smbprotocol` 1.17.0, the desktop
   Tauri crates and CLI (`@tauri-apps/cli` 2.12.6), and the web runtime and development
   dependencies, including Vitest 5.1, React 19.3, Vite 8.4, TypeScript 6.0, ESLint
