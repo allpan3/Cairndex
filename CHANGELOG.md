@@ -501,11 +501,13 @@ _Nothing yet._
   without checking out PR code. CI fails when the committed `openapi.json` or
   `schema.d.ts` no longer matches the server, and `gen:api` pins its generator version.
   CodeQL no longer analyzes test code. The Rust dependency audit installs a
-  checksum-verified `cargo-audit` binary and runs `cargo audit` directly without
-  `checks: write` or separate GitHub Check Run writes. The Python dependency audit
-  applies `--ignore-until-fixed GHSA-rr9w-vmjp-9cg9` while Pillow 13.0.0 has no
-  upstream fix for `ImageMath`, which Cairndex does not import or call. Workflows use
-  the current
+  checksum-verified `cargo-audit` binary, runs `cargo audit` directly without
+  `checks: write` or separate GitHub Check Run writes, and carries narrow
+  Linux-only exceptions for upstream-blocked Tauri dependencies (`glib` 0.18
+  `RUSTSEC-2024-0429` and `zbus` 5.17.0 `RUSTSEC-2026-0724`). The Python dependency
+  audit applies `--ignore-until-fixed GHSA-rr9w-vmjp-9cg9` while Pillow 13.0.0 has
+  no upstream fix for `ImageMath`, which Cairndex does not import or call. Workflows
+  use the current
   setup, cache, dependency-review, Buildx and SBOM actions and the unified
   `actions/attest` v4 for provenance and SBOM attestations.
 - **Dependency updates.** GitHub Actions (including `setup-uv` 10.4.2 and

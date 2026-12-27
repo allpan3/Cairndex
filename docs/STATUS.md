@@ -4,9 +4,10 @@
 
 Release `0.3.0` is prepared on `chore/release-0.3.0` from `main`: synchronized
 package and OpenAPI versions (`0.3.0`), `apps/web` `parse5`/`semver` lockfile
-remediation (`GHSA-wp8c-jm64-5g84`), a narrow `--ignore-until-fixed` audit
-exception in `ci.yml` for unpatched `pillow 13.0.0` (`GHSA-rr9w-vmjp-9cg9`,
-`ImageMath` unused), updated `CHANGELOG.md` notes, and cleanup of merged/closed
+remediation (`GHSA-wp8c-jm64-5g84`), narrow `ci.yml` audit exceptions for
+unpatched `pillow 13.0.0` (`--ignore-until-fixed GHSA-rr9w-vmjp-9cg9`,
+`ImageMath` unused) and Linux-only `zbus 5.17.0` (`RUSTSEC-2026-0724`, constrained
+to `^5` by Tauri v2 plugins), updated `CHANGELOG.md` notes, and cleanup of merged/closed
 PR branches, the superseded local worktree, and pre-rewrite `v0.2.0`/`v0.2.1`
 draft releases (`origin/fix/library-ownership-lifecycle` and local WIP stashes
 remain preserved). Client-aware playback and native desktop direct play

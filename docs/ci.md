@@ -65,13 +65,15 @@ The audit job checks both npm lockfiles at high severity, the complete Python
 lock, and `apps/desktop/src-tauri/Cargo.lock` directly with `cargo audit`
 installed from checksum-verified prebuilt binaries via `taiki-e/install-action`
 (`fallback: none`), without `checks: write` or publishing a separate GitHub
-Check Run. The Rust audit carries one narrow exception:
-`RUSTSEC-2024-0429` applies to `glib::VariantStrIter` in `glib` 0.18.5. Cairndex
-does not call that API, the crate enters only through Tauri/wry's Linux GTK 0.18
-dependency graph, and it is not part of the Apple Silicon release artifact. The
-first patched glib line is 0.20, which GTK 0.18 cannot accept. Keep the exception
-until Tauri's Linux GTK line moves, then remove it rather than broadening it;
-every other Rust advisory still fails CI.
+Check Run. The Rust audit carries two narrow Linux-only exceptions, neither of which
+enters the Apple Silicon release artifact:
+`RUSTSEC-2024-0429` applies to `glib::VariantStrIter` in `glib` 0.18.5
+(unused by Cairndex; via Tauri/wry's GTK 0.18 graph, where the first patched
+line is `glib` 0.20), and `RUSTSEC-2026-0724` applies to `zbus` 5.17.0
+(D-Bus DoS via Tauri plugins that still constrain `zbus ^5`; patched only in
+`zbus >= 6.9.0`, and Cairndex exposes no D-Bus service). Keep each exception
+until Tauri's dependency line updates, then remove it rather than broadening
+it; every other Rust advisory still fails CI.
 
 The Python audit carries one temporary `--ignore-until-fixed` exception for
 `GHSA-rr9w-vmjp-9cg9` (`pillow` 13.0.0, `ImageMath` integer division and modulo
