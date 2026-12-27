@@ -61,11 +61,10 @@ installed test build and remaining limits.
 
 ## Install (macOS desktop app)
 
-> No release has been published yet (plan 3 D7). The pipeline that builds these
-> artifacts exists; the steps below describe what it publishes.
-
-Releases publish a `.dmg` for **Apple Silicon**, with a `.sha256` beside it.
-Download it, open it, and drag **Cairndex** to Applications.
+Releases publish a `.dmg` for **Apple Silicon**, with a matching `.sha256`
+beside it, on [GitHub Releases](https://github.com/allpan3/Cairndex/releases).
+Download it, verify the checksum, open the disk image, and drag **Cairndex** to
+Applications.
 
 ```bash
 shasum -a 256 -c Cairndex_<version>_aarch64.dmg.sha256

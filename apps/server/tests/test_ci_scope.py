@@ -58,7 +58,10 @@ def test_dependency_audit_runs_cargo_audit_directly_without_check_run_writes():
     rust_steps = [step for step in steps if step.get("name") == "Audit Rust dependencies"]
     assert len(rust_steps) == 1
     assert rust_steps[0]["working-directory"] == "apps/desktop/src-tauri"
-    assert rust_steps[0]["run"] == "cargo audit --file Cargo.lock --ignore RUSTSEC-2024-0429"
+    assert (
+        rust_steps[0]["run"]
+        == "cargo audit --file Cargo.lock --ignore RUSTSEC-2024-0429 --ignore RUSTSEC-2026-0724"
+    )
     toolchain_index = next(
         index
         for index, step in enumerate(steps)
