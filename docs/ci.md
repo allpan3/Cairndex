@@ -73,6 +73,13 @@ first patched glib line is 0.20, which GTK 0.18 cannot accept. Keep the exceptio
 until Tauri's Linux GTK line moves, then remove it rather than broadening it;
 every other Rust advisory still fails CI.
 
+The Python audit carries one temporary `--ignore-until-fixed` exception for
+`GHSA-rr9w-vmjp-9cg9` (`pillow` 13.0.0, `ImageMath` integer division and modulo
+hardware exception), for which PyPI currently has no patched release. Cairndex
+does not import or call `ImageMath`. Unlike a blanket `--ignore`,
+`--ignore-until-fixed` stops ignoring the advisory automatically as soon as a
+fixed Pillow release ships; every other Python advisory still fails CI.
+
 CodeQL analyzes Python and JavaScript/TypeScript on pushes, pull requests, and a
 weekly schedule. Dependency review rejects a pull request that introduces a
 known high-or-critical vulnerability. Dependabot proposes grouped GitHub Actions

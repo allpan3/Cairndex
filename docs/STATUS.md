@@ -2,6 +2,16 @@
 
 ## Current checkpoint
 
+Release `0.3.0` is prepared on `chore/release-0.3.0` from `main`: synchronized
+package and OpenAPI versions (`0.3.0`), `apps/web` `parse5`/`semver` lockfile
+remediation (`GHSA-wp8c-jm64-5g84`), a narrow `--ignore-until-fixed` audit
+exception in `ci.yml` for unpatched `pillow 13.0.0` (`GHSA-rr9w-vmjp-9cg9`,
+`ImageMath` unused), updated `CHANGELOG.md` notes, and cleanup of merged/closed
+PR branches, the superseded local worktree, and pre-rewrite `v0.2.0`/`v0.2.1`
+draft releases (`origin/fix/library-ownership-lifecycle` and local WIP stashes
+remain preserved). Client-aware playback and native desktop direct play
+(issue `#16`) move to `0.4.0`.
+
 Portable Update queues private bundle covers during catalog checks. The background
 worker resumes pending covers after restart, and the browser prioritizes visible
 artwork and prefetches nearby cards without requiring Update. The review sidebar
@@ -61,8 +71,11 @@ source-read change after all six required checks and the full hosted CI passed.
 
 PR #137 merged after the full hosted CI and the full-stack browser suite in the
 Cairndex macOS VM passed. Its combined test build is installed and still awaits
-owner testing; a problem found there is now fixed on main. Original local
-branches and unfinished worktree edits remain untouched. No release is authorized.
+owner testing; a problem found there is now fixed on main. Superseded merged
+branches and temporary worktree checkouts were removed on 2026-12-27 while
+preserving `origin/fix/library-ownership-lifecycle`, local WIP stashes, and
+local rollback profiles; `v0.3.0` publication and `:latest` image push are
+owner-authorized once full CI is green on `main`.
 
 ## Implementation and decisions
 
@@ -493,8 +506,8 @@ is not an owner-NAS or full-UI Update benchmark.
   installed with it. Owner-NAS timing and the packaged Keychain prompt remain
   unverified. The local app is now re-signed with the persistent build
   certificate, so macOS privacy approvals such as Network Volumes survive later
-  local builds; the first launch of this build asks once more. No PR, merge or release is authorized for this follow-up; owner
-  acceptance remains required.
+  local builds; the first launch of this build asks once more. Those fixes later
+  merged into `main` ahead of the `0.3.0` release.
 
 - The owner approved correcting the two verified privacy false positives: a
   generic temporary-directory prefix in the local profile and a literal inside
@@ -516,7 +529,8 @@ is not an owner-NAS or full-UI Update benchmark.
 - File Browser folder pagination, cross-device resume,
   owner-media playback diagnosis and production registration repair remain
   deferred. [The restoration audit](restoration-audit.md) records the boundaries.
-- Release tags and production deployment remain separate owner-triggered actions.
+- Future release tags beyond the authorized `v0.3.0` release and production
+  NAS deployment remain separate owner-triggered actions.
 
 Update these sections when state changes. Keep durable design and measurements
 in topic documents, and use Git history for superseded status. Do not append

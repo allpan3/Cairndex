@@ -8,6 +8,10 @@ onward. Entries under `Unreleased` ship in the next tagged release.
 
 ## [Unreleased]
 
+_Nothing yet._
+
+## [0.3.0] — 2026-12-27
+
 ### Added
 
 - **Open Bundle and per-file stars, tags, notes, and filtering
@@ -463,7 +467,8 @@ onward. Entries under `Unreleased` ship in the next tagged release.
   nonce reuse when encrypting private cookies after a fork (RUSTSEC-2026-0594).
   Python: Pillow 13.0.0, certifi, setuptools,
   AnyIO and Mako 1.4.3 (GHSA-5639-2j2p-m4mx). Web development tools: Undici 7.30.1, Zod
-  4.6.7, source-map-js 1.2.2 (GHSA-68fv-2mgg-jv7q) and brace-expansion.
+  4.6.7, source-map-js 1.2.2 (GHSA-68fv-2mgg-jv7q), parse5 8.1.1 (GHSA-wp8c-jm64-5g84),
+  entities 9.0.0, semver 6.3.2, and brace-expansion.
 - **Library passphrases and device pairing codes skip the metadata edit queue,** which
   stores request bodies in localStorage.
 - **File paths come from server records, not request text.** Cache paths for thumbnails,
@@ -497,7 +502,10 @@ onward. Entries under `Unreleased` ship in the next tagged release.
   `schema.d.ts` no longer matches the server, and `gen:api` pins its generator version.
   CodeQL no longer analyzes test code. The Rust dependency audit installs a
   checksum-verified `cargo-audit` binary and runs `cargo audit` directly without
-  `checks: write` or separate GitHub Check Run writes. Workflows use the current
+  `checks: write` or separate GitHub Check Run writes. The Python dependency audit
+  applies `--ignore-until-fixed GHSA-rr9w-vmjp-9cg9` while Pillow 13.0.0 has no
+  upstream fix for `ImageMath`, which Cairndex does not import or call. Workflows use
+  the current
   setup, cache, dependency-review, Buildx and SBOM actions and the unified
   `actions/attest` v4 for provenance and SBOM attestations.
 - **Dependency updates.** GitHub Actions (including `setup-uv` 10.4.2 and
