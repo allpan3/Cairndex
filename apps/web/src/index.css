@@ -6323,7 +6323,7 @@ code {
 }
 /* Everything else in the viewer spans the media column only, so the rail docks
    beside the stage rather than under it. */
-.media-viewer--railed > *:not(.inspector) {
+.media-viewer--railed > *:not(.inspector):not(.viewer-inspector-wrap) {
   grid-column: 1;
 }
 /* Placement only. Width, border, background and padding all come from
@@ -6333,12 +6333,14 @@ code {
    surfaces (owner, 2026-07-30). `--inspector-w` is set by the app shell, so
    this rail is the width of the one it mirrors, and resizing that resizes
    this. */
-.media-viewer--railed .inspector {
+.media-viewer--railed > .inspector,
+.media-viewer--railed > .viewer-inspector-wrap {
   grid-row: 1 / -1;
   grid-column: 2;
   width: var(--inspector-w, 300px);
   color: var(--text);
   min-width: 0;
+  min-height: 0;
 }
 
 .mv-info {
@@ -9610,17 +9612,20 @@ code {
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  overflow: hidden;
 }
 .viewer-inspector-wrap > .inspector {
   flex: 1;
   min-height: 0;
+  width: 100%;
 }
 .viewer-inspector-tabs {
+  flex: none;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 4px;
   padding: 8px 12px 0;
-  background: var(--surface);
+  background: var(--bg-2);
   border-left: 1px solid var(--border);
 }
 .viewer-inspector-tabs button {

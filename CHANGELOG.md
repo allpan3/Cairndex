@@ -8,7 +8,12 @@ onward. Entries under `Unreleased` ship in the next tagged release.
 
 ## [Unreleased]
 
-_Nothing yet._
+### Fixed
+
+- Media viewer inspector rail now stays docked on the right side of the stage
+  when displaying the Bundle/File tabbed inspector (including after hiding and
+  re-showing the rail or switching tabs), instead of dropping into the media
+  column below the stage.
 
 ## [0.3.0] — 2026-12-27
 

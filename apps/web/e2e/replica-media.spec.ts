@@ -437,6 +437,39 @@ test('browser inspector plays a moment and hands its drafts to the viewer @fulls
     await viewer.hover()
     await viewer.getByRole('button', { name: 'Show bundle inspector' }).click()
     await expect(inspector).toHaveCount(1)
+
+    const expectRailDockedRight = async () => {
+      const rail = viewer.locator('.viewer-inspector-wrap')
+      await expect(rail).toBeVisible()
+      const [viewerBox, stageBox, railBox] = await Promise.all([
+        viewer.boundingBox(),
+        viewer.locator('.mv-stage').boundingBox(),
+        rail.boundingBox(),
+      ])
+      if (!viewerBox || !stageBox || !railBox) throw new Error('Viewer layout boxes missing')
+      expect(railBox.x).toBeGreaterThanOrEqual(stageBox.x + stageBox.width - 1)
+      expect(Math.abs(railBox.y - viewerBox.y)).toBeLessThanOrEqual(1)
+      expect(Math.abs(railBox.height - viewerBox.height)).toBeLessThanOrEqual(2)
+      expect(Math.abs(stageBox.height - viewerBox.height)).toBeLessThanOrEqual(2)
+      expect(Math.abs(stageBox.width + railBox.width - viewerBox.width)).toBeLessThanOrEqual(2)
+      expect(railBox.width).toBeGreaterThanOrEqual(240)
+    }
+
+    // The rail must dock on the right of the stage, survive hide/show, and hold across tabs
+    await expectRailDockedRight()
+    await viewer.hover()
+    await viewer.getByRole('button', { name: 'Hide bundle inspector' }).click()
+    await expect(viewer.locator('.viewer-inspector-wrap')).toHaveCount(0)
+    await viewer.hover()
+    await viewer.getByRole('button', { name: 'Show bundle inspector' }).click()
+    await expectRailDockedRight()
+    await viewer.getByRole('tab', { name: 'File', exact: true }).click()
+    await expect(viewer.getByRole('complementary', { name: 'File inspector' })).toBeVisible()
+    await expectRailDockedRight()
+    await viewer.getByRole('tab', { name: 'Bundle', exact: true }).click()
+    await expect(inspector).toHaveCount(1)
+    await expectRailDockedRight()
+
     await expect(note).toHaveValue('Synthetic draft note')
     await expect(inspector.getByText('Synthetic moment')).toBeVisible()
     await inspector.getByRole('textbox', { name: 'Title' }).fill('Synthetic retitled')
