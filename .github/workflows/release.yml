@@ -337,7 +337,7 @@ jobs:
       # because the release artifacts bundle a GPL ffmpeg and the written offer
       # has to travel with them (ADR-0019 §3).
       - name: Draft the release
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}
           draft: true
